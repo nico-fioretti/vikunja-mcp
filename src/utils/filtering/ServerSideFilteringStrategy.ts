@@ -10,6 +10,7 @@ import type { TaskFilteringStrategy } from './TaskFilteringStrategy';
 import type { FilteringParams, FilteringResult } from './types';
 import { getClientFromContext } from '../../client';
 import { validateId } from '../../tools/tasks/validation';
+import { loadTasksAcrossProjects } from './task-loader';
 import { logger } from '../logger';
 import { MCPError, ErrorCode } from '../../types';
 
@@ -29,7 +30,9 @@ export class ServerSideFilteringStrategy implements TaskFilteringStrategy {
     
     logger.info('Attempting server-side filtering', {
       filter: filterString,
-      endpoint: args.projectId && !args.allProjects ? 'getProjectTasks' : 'getAllTasks'
+      endpoint: args.projectId && !args.allProjects
+        ? 'getProjectTasks'
+        : 'getProjectTasks (aggregated across all projects)'
     });
     
     let tasks;
@@ -40,8 +43,10 @@ export class ServerSideFilteringStrategy implements TaskFilteringStrategy {
         // Get tasks for specific project with server-side filter
         tasks = await client.tasks.getProjectTasks(args.projectId, serverParams);
       } else {
-        // Get all tasks across all projects with server-side filter
-        tasks = await client.tasks.getAllTasks(serverParams);
+        // GET /tasks/all is unreliable (HTTP 400 on v2.3.0), so aggregate
+        // GET /projects/{id}/tasks across every project with the filter
+        // applied — Vikunja still filters each project server-side.
+        tasks = await loadTasksAcrossProjects(client, serverParams);
       }
       
       logger.info('Server-side filtering completed successfully', {

@@ -8,49 +8,11 @@
 
 import type { TaskFilteringStrategy } from './TaskFilteringStrategy';
 import type { FilteringParams, FilteringResult } from './types';
-import type { VikunjaClient, Task, GetTasksParams } from 'node-vikunja';
 import { getClientFromContext } from '../../client';
 import { validateId } from '../../tools/tasks/validation';
 import { applyFilter } from '../../tools/tasks/filtering';
+import { loadTasksAcrossProjects } from './task-loader';
 import { logger } from '../logger';
-
-/**
- * Loads tasks from every project the user can access.
- *
- * Vikunja's dedicated "all tasks" endpoint (client.tasks.getAllTasks ->
- * GET /tasks/all) returns HTTP 400 "Invalid model provided" on some servers
- * (reproduced on v2.3.0), so it cannot be relied on for cross-project listing.
- * This aggregates GET /projects/{id}/tasks across every project instead, which
- * is consistently available. A project that fails individually is skipped
- * rather than failing the whole listing.
- */
-async function loadTasksAcrossProjects(
-  client: VikunjaClient,
-  params: GetTasksParams,
-): Promise<Task[]> {
-  const projects = await client.projects.getProjects({ per_page: 1000 });
-
-  const perProject = await Promise.all(
-    projects.map(async (project): Promise<Task[]> => {
-      const projectId = project.id;
-      // Skip pseudo-projects (e.g. Favorites uses a negative id) to avoid duplicate tasks.
-      if (typeof projectId !== 'number' || projectId <= 0) {
-        return [];
-      }
-      try {
-        return await client.tasks.getProjectTasks(projectId, params);
-      } catch (error) {
-        logger.warn('Skipping a project that failed during all-projects task aggregation', {
-          projectId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return [];
-      }
-    }),
-  );
-
-  return perProject.flat();
-}
 
 export class ClientSideFilteringStrategy implements TaskFilteringStrategy {
   async execute(params: FilteringParams): Promise<FilteringResult> {

@@ -30,13 +30,24 @@ jest.mock('../../../src/tools/tasks/validation', () => ({
   validateId: jest.fn(),
 }));
 
+// Mock the cross-project task loader: GET /tasks/all is unreliable, so
+// cross-project filtering aggregates GET /projects/{id}/tasks via this helper.
+jest.mock('../../../src/utils/filtering/task-loader', () => ({
+  loadTasksAcrossProjects: jest.fn(),
+}));
+
 import { getClientFromContext } from '../../../src/client';
 import { validateId } from '../../../src/tools/tasks/validation';
+import { loadTasksAcrossProjects } from '../../../src/utils/filtering/task-loader';
+
+const mockLoadTasksAcrossProjects = loadTasksAcrossProjects as jest.MockedFunction<
+  typeof loadTasksAcrossProjects
+>;
 
 describe('ServerSideFilteringStrategy', () => {
   let strategy: ServerSideFilteringStrategy;
   let mockClient: MockVikunjaClient;
-  
+
   const mockTask: Task = {
     id: 1,
     title: 'Test Task',
@@ -54,9 +65,9 @@ describe('ServerSideFilteringStrategy', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    
+
     strategy = new ServerSideFilteringStrategy();
-    
+
     mockClient = {
       tasks: {
         getAllTasks: jest.fn(),
@@ -74,7 +85,7 @@ describe('ServerSideFilteringStrategy', () => {
         bulkUpdateTasks: jest.fn(),
       },
     } as MockVikunjaClient;
-    
+
     (getClientFromContext as jest.MockedFunction<typeof getClientFromContext>).mockResolvedValue(mockClient);
     (validateId as jest.MockedFunction<typeof validateId>).mockImplementation(() => {});
   });
@@ -95,7 +106,7 @@ describe('ServerSideFilteringStrategy', () => {
       });
     });
 
-    it('should use getAllTasks for all projects filtering', async () => {
+    it('should aggregate across projects for all-projects filtering', async () => {
       const params: FilteringParams = {
         args: { allProjects: true },
         filterExpression: null,
@@ -103,11 +114,11 @@ describe('ServerSideFilteringStrategy', () => {
         params: { page: 1, per_page: 10 }
       };
 
-      mockClient.tasks.getAllTasks.mockResolvedValue([mockTask]);
+      mockLoadTasksAcrossProjects.mockResolvedValue([mockTask]);
 
       const result = await strategy.execute(params);
 
-      expect(mockClient.tasks.getAllTasks).toHaveBeenCalledWith({
+      expect(mockLoadTasksAcrossProjects).toHaveBeenCalledWith(mockClient, {
         page: 1,
         per_page: 10,
         filter: 'priority >= 3'
@@ -119,7 +130,7 @@ describe('ServerSideFilteringStrategy', () => {
       expect(result.metadata.clientSideFiltering).toBe(false);
     });
 
-    it('should use getAllTasks when no projectId is specified', async () => {
+    it('should aggregate across projects when no projectId is specified', async () => {
       const params: FilteringParams = {
         args: {},
         filterExpression: null,
@@ -127,11 +138,11 @@ describe('ServerSideFilteringStrategy', () => {
         params: { page: 1, per_page: 10 }
       };
 
-      mockClient.tasks.getAllTasks.mockResolvedValue([mockTask]);
+      mockLoadTasksAcrossProjects.mockResolvedValue([mockTask]);
 
       const result = await strategy.execute(params);
 
-      expect(mockClient.tasks.getAllTasks).toHaveBeenCalledWith({
+      expect(mockLoadTasksAcrossProjects).toHaveBeenCalledWith(mockClient, {
         page: 1,
         per_page: 10,
         filter: 'done = false'
@@ -158,7 +169,7 @@ describe('ServerSideFilteringStrategy', () => {
         per_page: 10,
         filter: 'priority >= 3'
       });
-      expect(mockClient.tasks.getAllTasks).not.toHaveBeenCalled();
+      expect(mockLoadTasksAcrossProjects).not.toHaveBeenCalled();
       expect(result.tasks).toEqual([mockTask]);
     });
 
@@ -171,7 +182,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       const apiError = new Error('Server-side filtering not supported');
-      mockClient.tasks.getAllTasks.mockRejectedValue(apiError);
+      mockLoadTasksAcrossProjects.mockRejectedValue(apiError);
 
       await expect(strategy.execute(params)).rejects.toThrow(apiError);
     });
@@ -202,11 +213,11 @@ describe('ServerSideFilteringStrategy', () => {
         params: { page: 2, per_page: 50, sort_by: 'priority' }
       };
 
-      mockClient.tasks.getAllTasks.mockResolvedValue([mockTask]);
+      mockLoadTasksAcrossProjects.mockResolvedValue([mockTask]);
 
       await strategy.execute(params);
 
-      expect(mockClient.tasks.getAllTasks).toHaveBeenCalledWith({
+      expect(mockLoadTasksAcrossProjects).toHaveBeenCalledWith(mockClient, {
         page: 2,
         per_page: 50,
         sort_by: 'priority',
@@ -222,7 +233,7 @@ describe('ServerSideFilteringStrategy', () => {
         params: { page: 1, per_page: 10 }
       };
 
-      mockClient.tasks.getAllTasks.mockResolvedValue([mockTask]);
+      mockLoadTasksAcrossProjects.mockResolvedValue([mockTask]);
 
       const result = await strategy.execute(params);
 
@@ -245,7 +256,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       const networkError = new Error('Network connection failed');
-      mockClient.tasks.getAllTasks.mockRejectedValue(networkError);
+      mockLoadTasksAcrossProjects.mockRejectedValue(networkError);
 
       await expect(strategy.execute(params)).rejects.toThrow(networkError);
     });
@@ -259,7 +270,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       const authError = new Error('Unauthorized');
-      mockClient.tasks.getAllTasks.mockRejectedValue(authError);
+      mockLoadTasksAcrossProjects.mockRejectedValue(authError);
 
       await expect(strategy.execute(params)).rejects.toThrow(authError);
     });
@@ -273,7 +284,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       const syntaxError = new Error('Invalid filter syntax');
-      mockClient.tasks.getAllTasks.mockRejectedValue(syntaxError);
+      mockLoadTasksAcrossProjects.mockRejectedValue(syntaxError);
 
       await expect(strategy.execute(params)).rejects.toThrow(syntaxError);
     });
@@ -300,7 +311,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       // Whitespace filter should be passed through to API (may cause server error)
-      mockClient.tasks.getAllTasks.mockRejectedValue(new Error('Invalid filter'));
+      mockLoadTasksAcrossProjects.mockRejectedValue(new Error('Invalid filter'));
 
       await expect(strategy.execute(params)).rejects.toThrow();
     });
@@ -336,7 +347,7 @@ describe('ServerSideFilteringStrategy', () => {
       };
 
       // Mock API returning undefined (edge case)
-      mockClient.tasks.getAllTasks.mockResolvedValue(undefined as any);
+      mockLoadTasksAcrossProjects.mockResolvedValue(undefined as unknown as Task[]);
 
       const result = await strategy.execute(params);
 
