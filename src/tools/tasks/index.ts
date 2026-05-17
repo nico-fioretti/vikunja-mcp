@@ -16,6 +16,7 @@ import { TaskFilteringOrchestrator } from './filtering';
 import type { TaskListingArgs } from './types/filters';
 import { createAuthRequiredError, handleFetchError } from '../../utils/error-handler';
 import { formatAorpAsMarkdown } from '../../utils/response-factory';
+import { resolveSavedFilterExpression } from '../../utils/saved-filters';
 
 
 // Import all operation handlers
@@ -232,6 +233,13 @@ export function registerTasksTool(
           case 'list': {
             // Get session-scoped storage for filter operations (only when needed)
             const storage = await getSessionStorage(authManager);
+            // Resolve a saved-filter reference to its expression here, where
+            // the auth session is in scope, so the rest of the filtering
+            // pipeline only ever deals with an inline filter string.
+            if (args.filterId) {
+              args.filter = await resolveSavedFilterExpression(authManager, args.filterId);
+              args.filterId = undefined;
+            }
             return listTasks(args as Parameters<typeof listTasks>[0], storage);
           }
 

@@ -18,6 +18,7 @@ import type { CreateTaskArgs, UpdateTaskArgs, DeleteTaskArgs, GetTaskArgs } from
 import { TaskFilteringOrchestrator } from './tasks/filtering/index';
 import { createAuthRequiredError, handleFetchError } from '../utils/error-handler';
 import { createSuccessResponse, formatMcpResponse } from '../utils/simple-response';
+import { resolveSavedFilterExpression } from '../utils/saved-filters';
 
 /**
  * Get session-scoped storage instance
@@ -155,6 +156,13 @@ export function registerTaskCrudTool(
         switch (args.operation) {
           case 'list': {
             const storage = await getSessionStorage(authManager);
+            // Resolve a saved-filter reference to its expression while the
+            // auth session is in scope; the filtering pipeline downstream
+            // only handles inline filter strings.
+            if (args.filterId) {
+              args.filter = await resolveSavedFilterExpression(authManager, args.filterId);
+              args.filterId = undefined;
+            }
             return listTasks(args as Parameters<typeof listTasks>[0], storage);
           }
 
