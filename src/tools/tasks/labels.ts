@@ -22,6 +22,40 @@ function isLabelAlreadyOnTaskError(error: unknown): boolean {
 }
 
 /**
+ * marea-14 (Vikunja #307): canonicalize a singular `value` argument to a
+ * label id array, so `apply-label value=N` works the same as
+ * `apply-label labels=[N]`. Symmetric with `bulk-update field=labels
+ * value=...`, where `value` is already the natural input shape.
+ *
+ * Returns the coerced `[id]` array on success, `null` when `value` is not a
+ * usable singular label id (callers turn that into a VALIDATION_ERROR with
+ * an explicit message). Accepts a plain number, a numeric string, or a
+ * single-element array of either; rejects 0, negatives, and anything else.
+ */
+function coerceSingleLabelValue(value: unknown): number[] | null {
+  const coerceOne = (v: unknown): number | null => {
+    if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v;
+    if (typeof v === 'string') {
+      const trimmed = v.trim();
+      if (/^\d+$/.test(trimmed)) {
+        const n = Number.parseInt(trimmed, 10);
+        if (n > 0) return n;
+      }
+    }
+    return null;
+  };
+
+  if (Array.isArray(value)) {
+    if (value.length !== 1) return null;
+    const one = coerceOne(value[0]);
+    return one === null ? null : [one];
+  }
+
+  const one = coerceOne(value);
+  return one === null ? null : [one];
+}
+
+/**
  * Add labels to a task
  *
  * Idempotent: labels already on the task are skipped instead of aborting the
@@ -32,6 +66,7 @@ function isLabelAlreadyOnTaskError(error: unknown): boolean {
 export async function applyLabels(args: {
   id?: number;
   labels?: number[];
+  value?: unknown;
 }): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
   try {
     if (!args.id) {
@@ -42,17 +77,36 @@ export async function applyLabels(args: {
     }
     validateId(args.id, 'id');
 
-    if (!args.labels || args.labels.length === 0) {
-      throw new MCPError(ErrorCode.VALIDATION_ERROR, 'At least one label id is required');
+    // marea-14 (Vikunja #307): accept `value=N` (singular) as sugar for
+    // `labels=[N]`. If `value` is present but unusable, fail loud with an
+    // explicit message instead of falling through to the generic
+    // "At least one label id is required" (which previously hid the cause).
+    let labels = args.labels;
+    if ((!labels || labels.length === 0) && args.value !== undefined && args.value !== null) {
+      const coerced = coerceSingleLabelValue(args.value);
+      if (coerced === null) {
+        throw new MCPError(
+          ErrorCode.VALIDATION_ERROR,
+          'apply-label `value` must be a positive integer label id (or a single-element array of one); for multiple ids use `labels=[id, ...]`',
+        );
+      }
+      labels = coerced;
+    }
+
+    if (!labels || labels.length === 0) {
+      throw new MCPError(
+        ErrorCode.VALIDATION_ERROR,
+        'At least one label id is required (pass `labels=[id, ...]` or `value=id`)',
+      );
     }
 
     // Validate label IDs
-    args.labels.forEach((id) => validateId(id, 'label ID'));
+    labels.forEach((id) => validateId(id, 'label ID'));
 
     const client = await getClientFromContext();
     const taskId = args.id;
     // Deduplicate so a repeated id is not applied or counted twice
-    const requestedLabelIds = [...new Set(args.labels)];
+    const requestedLabelIds = [...new Set(labels)];
 
     // Skip labels already on the task: applying a duplicate makes Vikunja
     // reject the request, so pre-filtering keeps the operation idempotent.

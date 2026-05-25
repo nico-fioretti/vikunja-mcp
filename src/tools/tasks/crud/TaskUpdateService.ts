@@ -11,6 +11,7 @@ import { isAuthenticationError } from '../../../utils/auth-error-handler';
 import { RETRY_CONFIG } from '../../../utils/retry';
 import { setTaskLabels } from '../../../utils/label-bulk';
 import { transformApiError, handleFetchError, handleStatusCodeError } from '../../../utils/error-handler';
+import { extractHttpErrorDetail } from '../../../utils/http-error-detail';
 import { AUTH_ERROR_MESSAGES } from '../constants';
 import { createTaskResponse } from './TaskResponseFormatter';
 import { formatAorpAsMarkdown } from '../../../utils/response-factory';
@@ -222,15 +223,32 @@ function buildUpdateData(currentTask: Task, args: UpdateTaskArgs): Task {
 }
 
 /**
- * Updates task labels with authentication error handling
+ * Updates task labels with authentication error handling.
+ *
+ * marea-14 (Vikunja #307): we now surface the HTTP status + body of the
+ * underlying Vikunja error in both branches. The previous catch replaced a
+ * 403/422 from `POST /tasks/{id}/labels/bulk` with the generic LABEL_UPDATE
+ * "known limitation" message, which hid the real cause for hours when the
+ * Vikunja API returned a permission error (the #306 parent incident).
  */
 async function updateTaskLabels(client: VikunjaClient, taskId: number, labelIds: number[]): Promise<void> {
   try {
     await setTaskLabels(client, taskId, labelIds);
   } catch (labelError) {
-    // Check if it's an auth error
+    const detail = extractHttpErrorDetail(labelError);
     if (isAuthenticationError(labelError)) {
-      throw new MCPError(ErrorCode.API_ERROR, AUTH_ERROR_MESSAGES.LABEL_UPDATE);
+      throw new MCPError(
+        ErrorCode.API_ERROR,
+        detail
+          ? `${AUTH_ERROR_MESSAGES.LABEL_UPDATE} ${detail}`
+          : AUTH_ERROR_MESSAGES.LABEL_UPDATE,
+      );
+    }
+    if (detail) {
+      throw new MCPError(
+        ErrorCode.API_ERROR,
+        `Failed to update task labels ${detail}`,
+      );
     }
     throw labelError;
   }
