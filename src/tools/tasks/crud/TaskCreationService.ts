@@ -22,6 +22,8 @@ export interface CreateTaskArgs {
   title?: string;
   description?: string;
   dueDate?: string;
+  startDate?: string;
+  endDate?: string;
   priority?: number;
   labels?: number[];
   assignees?: number[];
@@ -55,6 +57,20 @@ export async function createTask(args: CreateTaskArgs): Promise<{ content: Array
       throw new MCPError(ErrorCode.VALIDATION_ERROR, 'title is required to create a task');
     }
 
+    // Reject bulk-update params on the create path. The top-level zod
+    // schema accepts `field` and `value` because the same tool also
+    // handles bulk-update; without this guard, calls like
+    // `create field=foo value=bar` silently drop those args and create
+    // the task with only the named params, masking caller mistakes.
+    // See Vikunja #357 (reopened 2026-05-25).
+    const _raw = args as Record<string, unknown>;
+    if (_raw.field !== undefined || _raw.value !== undefined) {
+      throw new MCPError(
+        ErrorCode.VALIDATION_ERROR,
+        "'field' / 'value' are only valid on subcommand='bulk-update'. For task creation, use named params: title, description, projectId, dueDate, startDate, endDate, priority, labels, assignees, repeatAfter, repeatMode.",
+      );
+    }
+
     // Sanitize and validate user inputs for comprehensive security
     const sanitizedTitle = sanitizeString(args.title);
     // Preserve empty strings as they are valid descriptions
@@ -63,6 +79,12 @@ export async function createTask(args: CreateTaskArgs): Promise<{ content: Array
     // Validate optional date fields
     if (args.dueDate) {
       validateDateString(args.dueDate, 'dueDate');
+    }
+    if (args.startDate) {
+      validateDateString(args.startDate, 'startDate');
+    }
+    if (args.endDate) {
+      validateDateString(args.endDate, 'endDate');
     }
 
     // Validate assignee IDs upfront
@@ -81,6 +103,8 @@ export async function createTask(args: CreateTaskArgs): Promise<{ content: Array
     // Add optional fields with sanitized values
     if (sanitizedDescription !== undefined) newTask.description = sanitizedDescription;
     if (args.dueDate !== undefined) newTask.due_date = args.dueDate;
+    if (args.startDate !== undefined) newTask.start_date = args.startDate;
+    if (args.endDate !== undefined) newTask.end_date = args.endDate;
     if (args.priority !== undefined) newTask.priority = args.priority;
 
     // Handle repeat configuration

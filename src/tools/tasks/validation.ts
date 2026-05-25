@@ -111,6 +111,16 @@ export function applyFieldUpdate(task: Task, field: string | undefined, value: u
     case 'due_date':
       task.due_date = value as string;
       break;
+    // Accept both snake_case (Vikunja API form) and camelCase (MCP schema form):
+    // bulk-update routes snake_case here, but per-task update may pass camelCase.
+    case 'start_date':
+    case 'startDate':
+      task.start_date = value as string;
+      break;
+    case 'end_date':
+    case 'endDate':
+      task.end_date = value as string;
+      break;
     case 'project_id':
       task.project_id = value as number;
       break;
@@ -125,8 +135,15 @@ export function applyFieldUpdate(task: Task, field: string | undefined, value: u
       // These are handled separately with special API calls
       break;
     default:
-      // Unknown field - leave task unchanged
-      break;
+      // Fail loud on unsupported field names. Silent skip used to mask
+      // typos (e.g. start_date vs startDate vs startdate) and route
+      // mistakes (passing field=foo to a single-task update) so the
+      // caller got "Task updated successfully" while nothing changed.
+      // See Vikunja #357 (reopened 2026-05-25).
+      throw new MCPError(
+        ErrorCode.VALIDATION_ERROR,
+        `Unsupported field for task update: '${field}'. Supported: done, priority, due_date, start_date, end_date, project_id, repeat_after, repeat_mode, assignees, labels (snake_case form for bulk-update; camelCase startDate/endDate also accepted).`,
+      );
   }
   return task;
 }

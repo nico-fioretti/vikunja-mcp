@@ -103,11 +103,17 @@ export async function bulkUpdateTasks(args: BulkUpdateArgs): Promise<{ content: 
       if (!args.field) throw new MCPError(ErrorCode.VALIDATION_ERROR, 'Field required');
 
       // The native Vikunja bulk endpoint does not apply label relations and,
-      // for project_id moves, truncates fields it does not receive
-      // (description, priority, ...), silently corrupting task data. Route
-      // both through the field-preserving per-task path (getTask + merge +
-      // updateTask, plus a dedicated /labels/bulk call for labels) instead.
-      if (args.field === 'project_id' || args.field === 'labels') {
+      // for project_id / start_date / end_date, truncates fields it does
+      // not receive (description, priority, ...), silently corrupting task
+      // data. Route those through the field-preserving per-task path
+      // (getTask + merge + updateTask, plus a dedicated /labels/bulk call
+      // for labels) instead.
+      if (
+        args.field === 'project_id' ||
+        args.field === 'labels' ||
+        args.field === 'start_date' ||
+        args.field === 'end_date'
+      ) {
         return await updateWithFallback();
       }
 

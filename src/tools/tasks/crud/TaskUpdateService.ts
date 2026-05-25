@@ -21,6 +21,8 @@ export interface UpdateTaskArgs {
   description?: string;
   projectId?: number;
   dueDate?: string;
+  startDate?: string;
+  endDate?: string;
   priority?: number;
   done?: boolean;
   labels?: number[];
@@ -50,9 +52,29 @@ export async function updateTask(args: UpdateTaskArgs): Promise<{ content: Array
     }
     validateId(args.id, 'id');
 
+    // Reject bulk-update params on the single-task update path. The
+    // top-level zod schema accepts `field` and `value` because the same
+    // tool also handles bulk-update; without this guard, calls like
+    // `update id=N field=start_date value=...` get silently dropped here
+    // and Vikunja reports "Task updated successfully" with no change.
+    // See Vikunja #357 (reopened 2026-05-25).
+    const _raw = args as Record<string, unknown>;
+    if (_raw.field !== undefined || _raw.value !== undefined) {
+      throw new MCPError(
+        ErrorCode.VALIDATION_ERROR,
+        "'field' / 'value' are only valid on subcommand='bulk-update' (which writes the same field across many taskIds). For a single task, use named params: title, description, projectId, dueDate, startDate, endDate, priority, done, labels, assignees, repeatAfter, repeatMode.",
+      );
+    }
+
     // Validate date if provided
     if (args.dueDate) {
       validateDateString(args.dueDate, 'dueDate');
+    }
+    if (args.startDate) {
+      validateDateString(args.startDate, 'startDate');
+    }
+    if (args.endDate) {
+      validateDateString(args.endDate, 'endDate');
     }
 
     const client = await getClientFromContext();
@@ -148,6 +170,8 @@ async function analyzeUpdateState(client: VikunjaClient, taskId: number, args: U
   if (args.description !== undefined && args.description !== currentTask.description) affectedFields.push('description');
   if (args.projectId !== undefined && args.projectId !== currentTask.project_id) affectedFields.push('projectId');
   if (args.dueDate !== undefined && args.dueDate !== currentTask.due_date) affectedFields.push('dueDate');
+  if (args.startDate !== undefined && args.startDate !== currentTask.start_date) affectedFields.push('start_date');
+  if (args.endDate !== undefined && args.endDate !== currentTask.end_date) affectedFields.push('end_date');
   if (args.priority !== undefined && args.priority !== currentTask.priority) affectedFields.push('priority');
   if (args.done !== undefined && args.done !== currentTask.done) affectedFields.push('done');
   if (args.repeatAfter !== undefined && args.repeatAfter !== currentTask.repeat_after) affectedFields.push('repeatAfter');
@@ -174,6 +198,8 @@ function buildUpdateData(currentTask: Task, args: UpdateTaskArgs): Task {
     ...(args.description !== undefined && { description: args.description }),
     ...(args.projectId !== undefined && { project_id: args.projectId }),
     ...(args.dueDate !== undefined && { due_date: args.dueDate }),
+    ...(args.startDate !== undefined && { start_date: args.startDate }),
+    ...(args.endDate !== undefined && { end_date: args.endDate }),
     ...(args.priority !== undefined && { priority: args.priority }),
     ...(args.done !== undefined && { done: args.done }),
     // Handle repeat configuration for updates
