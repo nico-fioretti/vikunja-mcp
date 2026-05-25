@@ -21,6 +21,8 @@ export interface UpdateTaskArgs {
   description?: string;
   projectId?: number;
   dueDate?: string;
+  startDate?: string;
+  endDate?: string;
   priority?: number;
   done?: boolean;
   labels?: number[];
@@ -53,6 +55,12 @@ export async function updateTask(args: UpdateTaskArgs): Promise<{ content: Array
     // Validate date if provided
     if (args.dueDate) {
       validateDateString(args.dueDate, 'dueDate');
+    }
+    if (args.startDate) {
+      validateDateString(args.startDate, 'startDate');
+    }
+    if (args.endDate) {
+      validateDateString(args.endDate, 'endDate');
     }
 
     const client = await getClientFromContext();
@@ -148,6 +156,8 @@ async function analyzeUpdateState(client: VikunjaClient, taskId: number, args: U
   if (args.description !== undefined && args.description !== currentTask.description) affectedFields.push('description');
   if (args.projectId !== undefined && args.projectId !== currentTask.project_id) affectedFields.push('projectId');
   if (args.dueDate !== undefined && args.dueDate !== currentTask.due_date) affectedFields.push('dueDate');
+  if (args.startDate !== undefined && args.startDate !== currentTask.start_date) affectedFields.push('start_date');
+  if (args.endDate !== undefined && args.endDate !== currentTask.end_date) affectedFields.push('end_date');
   if (args.priority !== undefined && args.priority !== currentTask.priority) affectedFields.push('priority');
   if (args.done !== undefined && args.done !== currentTask.done) affectedFields.push('done');
   if (args.repeatAfter !== undefined && args.repeatAfter !== currentTask.repeat_after) affectedFields.push('repeatAfter');
@@ -174,6 +184,8 @@ function buildUpdateData(currentTask: Task, args: UpdateTaskArgs): Task {
     ...(args.description !== undefined && { description: args.description }),
     ...(args.projectId !== undefined && { project_id: args.projectId }),
     ...(args.dueDate !== undefined && { due_date: args.dueDate }),
+    ...(args.startDate !== undefined && { start_date: args.startDate }),
+    ...(args.endDate !== undefined && { end_date: args.endDate }),
     ...(args.priority !== undefined && { priority: args.priority }),
     ...(args.done !== undefined && { done: args.done }),
     // Handle repeat configuration for updates
