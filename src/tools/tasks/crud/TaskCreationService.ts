@@ -11,6 +11,7 @@ import { isAuthenticationError } from '../../../utils/auth-error-handler';
 import { withRetry, RETRY_CONFIG } from '../../../utils/retry';
 import { setTaskLabels } from '../../../utils/label-bulk';
 import { transformApiError, handleFetchError } from '../../../utils/error-handler';
+import { extractHttpErrorDetail } from '../../../utils/http-error-detail';
 import { sanitizeString } from '../../../utils/validation';
 import { AUTH_ERROR_MESSAGES } from '../constants';
 import { validateDateString, validateId, convertRepeatConfiguration } from '../validation';
@@ -204,7 +205,14 @@ export async function createTask(args: CreateTaskArgs): Promise<{ content: Array
 }
 
 /**
- * Adds labels to a task with retry logic for authentication errors
+ * Adds labels to a task with retry logic for authentication errors.
+ *
+ * marea-15 (Vikunja #401): we surface the HTTP status + body of the
+ * underlying Vikunja error in both branches, mirroring the marea-14 fix
+ * applied to `updateTaskLabels`. The previous catch replaced any 403/422
+ * from `POST /tasks/{id}/labels/bulk` (e.g. label id 999999, missing
+ * project permission) with the generic LABEL_CREATE "known limitation"
+ * message, hiding the real cause from the MCP client.
  */
 async function addLabelsToTask(client: VikunjaClient, taskId: number, labelIds: number[]): Promise<void> {
   try {
@@ -216,11 +224,19 @@ async function addLabelsToTask(client: VikunjaClient, taskId: number, labelIds: 
       }
     );
   } catch (labelError) {
+    const detail = extractHttpErrorDetail(labelError);
     // Check if it's an auth error after retries
     if (isAuthenticationError(labelError)) {
+      const base = `${AUTH_ERROR_MESSAGES.LABEL_CREATE} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times). Task ID: ${taskId}`;
       throw new MCPError(
         ErrorCode.API_ERROR,
-        `${AUTH_ERROR_MESSAGES.LABEL_CREATE} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times). Task ID: ${taskId}`,
+        detail ? `${base} ${detail}` : base,
+      );
+    }
+    if (detail) {
+      throw new MCPError(
+        ErrorCode.API_ERROR,
+        `Failed to add labels to task ${taskId} ${detail}`,
       );
     }
     throw labelError;
