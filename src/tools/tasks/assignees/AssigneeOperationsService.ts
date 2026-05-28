@@ -15,30 +15,35 @@ import { AUTH_ERROR_MESSAGES } from '../constants';
  */
 export const AssigneeOperationsService = {
   /**
-   * Assign multiple users to a task
+   * Assign multiple users to a task.
+   *
+   * The bulk assignee endpoint (bulkAssignUsersToTask) responds 2xx but does
+   * not persist on current Vikunja server versions, so the assignment silently
+   * no-ops. Assign each user via the single-assignee endpoint instead
+   * (PUT /tasks/{id}/assignees), which actually persists.
    */
   async assignUsersToTask(taskId: number, assigneeIds: number[]): Promise<void> {
     const client = await getClientFromContext();
 
-    try {
-      await withRetry(
-        () => client.tasks.bulkAssignUsersToTask(taskId, {
-          user_ids: assigneeIds,
-        }),
-        {
-          ...RETRY_CONFIG.AUTH_ERRORS,
-          shouldRetry: (error) => isAuthenticationError(error)
-        }
-      );
-    } catch (assigneeError) {
-      // Check if it's an auth error after retries
-      if (isAuthenticationError(assigneeError)) {
-        throw new MCPError(
-          ErrorCode.API_ERROR,
-          `${AUTH_ERROR_MESSAGES.ASSIGNEE_ASSIGN} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times)`
+    for (const userId of assigneeIds) {
+      try {
+        await withRetry(
+          () => client.tasks.assignUserToTask(taskId, userId),
+          {
+            ...RETRY_CONFIG.AUTH_ERRORS,
+            shouldRetry: (error) => isAuthenticationError(error)
+          }
         );
+      } catch (assigneeError) {
+        // Check if it's an auth error after retries
+        if (isAuthenticationError(assigneeError)) {
+          throw new MCPError(
+            ErrorCode.API_ERROR,
+            `${AUTH_ERROR_MESSAGES.ASSIGNEE_ASSIGN} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times)`
+          );
+        }
+        throw assigneeError;
       }
-      throw assigneeError;
     }
   },
 
