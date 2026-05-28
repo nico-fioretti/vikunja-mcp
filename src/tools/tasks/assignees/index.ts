@@ -4,6 +4,7 @@
  */
 
 import { MCPError, ErrorCode } from '../../../types';
+import type { AuthManager } from '../../../auth/AuthManager';
 import { AssigneeOperationsService } from './AssigneeOperationsService';
 import { AssigneeValidationService } from './AssigneeValidationService';
 import { AssigneeResponseFormatter } from './AssigneeResponseFormatter';
@@ -14,12 +15,12 @@ import { AssigneeResponseFormatter } from './AssigneeResponseFormatter';
 export async function assignUsers(args: {
   id?: number;
   assignees?: number[];
-}): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
+}, authManager: AuthManager): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
   try {
     const { taskId, assigneeIds } = AssigneeValidationService.validateAssignInput(args);
 
     // Perform the assignment operation
-    await AssigneeOperationsService.assignUsersToTask(taskId, assigneeIds);
+    await AssigneeOperationsService.assignUsersToTask(taskId, assigneeIds, authManager);
 
     // Fetch updated task data
     const task = await AssigneeOperationsService.fetchTaskWithAssignees(taskId);

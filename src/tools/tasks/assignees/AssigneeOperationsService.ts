@@ -5,7 +5,9 @@
 
 import type { MinimalTask, TaskWithAssignees, Assignee } from '../../../types';
 import { MCPError, ErrorCode } from '../../../types';
+import type { AuthManager } from '../../../auth/AuthManager';
 import { getClientFromContext } from '../../../client';
+import { vikunjaRestRequest } from '../../../utils/vikunja-rest';
 import { isAuthenticationError } from '../../../utils/auth-error-handler';
 import { withRetry, RETRY_CONFIG } from '../../../utils/retry';
 import { AUTH_ERROR_MESSAGES } from '../constants';
@@ -15,30 +17,41 @@ import { AUTH_ERROR_MESSAGES } from '../constants';
  */
 export const AssigneeOperationsService = {
   /**
-   * Assign multiple users to a task
+   * Assign multiple users to a task.
+   *
+   * Vikunja v2.3.0's bulk assignee endpoint (which node-vikunja's
+   * `bulkAssignUsersToTask` targets) responds 2xx but persists nothing, so the
+   * assignment silently no-ops. We assign each user via the single-assignee
+   * REST endpoint the web UI uses (`PUT /tasks/{id}/assignees` with
+   * `{ user_id }`), which actually persists.
    */
-  async assignUsersToTask(taskId: number, assigneeIds: number[]): Promise<void> {
-    const client = await getClientFromContext();
-
-    try {
-      await withRetry(
-        () => client.tasks.bulkAssignUsersToTask(taskId, {
-          user_ids: assigneeIds,
-        }),
-        {
-          ...RETRY_CONFIG.AUTH_ERRORS,
-          shouldRetry: (error) => isAuthenticationError(error)
-        }
-      );
-    } catch (assigneeError) {
-      // Check if it's an auth error after retries
-      if (isAuthenticationError(assigneeError)) {
-        throw new MCPError(
-          ErrorCode.API_ERROR,
-          `${AUTH_ERROR_MESSAGES.ASSIGNEE_ASSIGN} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times)`
+  async assignUsersToTask(
+    taskId: number,
+    assigneeIds: number[],
+    authManager: AuthManager,
+  ): Promise<void> {
+    for (const userId of assigneeIds) {
+      try {
+        await withRetry(
+          () =>
+            vikunjaRestRequest(authManager, 'PUT', `/tasks/${taskId}/assignees`, {
+              user_id: userId,
+            }),
+          {
+            ...RETRY_CONFIG.AUTH_ERRORS,
+            shouldRetry: (error) => isAuthenticationError(error),
+          },
         );
+      } catch (assigneeError) {
+        // Check if it's an auth error after retries
+        if (isAuthenticationError(assigneeError)) {
+          throw new MCPError(
+            ErrorCode.API_ERROR,
+            `${AUTH_ERROR_MESSAGES.ASSIGNEE_ASSIGN} (Retried ${RETRY_CONFIG.AUTH_ERRORS.maxRetries} times)`
+          );
+        }
+        throw assigneeError;
       }
-      throw assigneeError;
     }
   },
 

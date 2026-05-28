@@ -260,7 +260,7 @@ export function registerTasksTool(
             return deleteTask(args as Parameters<typeof deleteTask>[0]);
 
           case 'assign':
-            return assignUsers(args as Parameters<typeof assignUsers>[0]);
+            return assignUsers(args as Parameters<typeof assignUsers>[0], authManager);
 
           case 'unassign':
             return unassignUsers(args as Parameters<typeof unassignUsers>[0]);

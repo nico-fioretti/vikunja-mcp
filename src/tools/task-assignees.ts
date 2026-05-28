@@ -53,7 +53,7 @@ export function registerTaskAssigneesTool(
             return assignUsers({
               id: args.id,
               assignees: args.assignees || []
-            });
+            }, authManager);
 
           case 'unassign':
             return unassignUsers({
